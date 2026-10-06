@@ -19,12 +19,12 @@ export function escapeHtml(s) {
   }[c]));
 }
 
-/* 解析 tab 名前綴分組：「初 1」→ group=初、displayTitle=1；沒前綴就歸「其他」 */
-const GROUP_ORDER = ['初', '中', '高'];
-const GROUP_LABEL = { '初': '初級', '中': '中級', '高': '高級', '其他': '其他' };
+/* 解析 tab 名前綴分組：「初 1」→ group=初、displayTitle=1；「R1-1」→ group=R（字母班）；沒前綴就歸「其他」 */
+const GROUP_ORDER = ['初', '中', '高', 'R'];
+const GROUP_LABEL = { '初': '初級', '中': '中級', '高': '高級', 'R': '字母班', '其他': '其他' };
 
 function parseGroup(title) {
-  const m = (title || '').match(/^(初|中|高)\s*(.+)$/);
+  const m = (title || '').match(/^(初|中|高|R)\s*(.+)$/);
   if (m) return { group: m[1], display: m[2] };
   return { group: '其他', display: title };
 }
