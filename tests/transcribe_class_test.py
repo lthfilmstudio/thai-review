@@ -170,12 +170,12 @@ class DurableStateTest(unittest.TestCase):
     def test_estimate_rounds_each_segment_and_enforces_caps(self):
         estimate = transcribe_class.estimate_paid_usage([60.1, 60.1])
         self.assertEqual(estimate["billed_minutes"], 4)
-        self.assertEqual(estimate["raw_usd"], "0.0147")
-        self.assertEqual(estimate["buffered_usd"], "0.0161")
+        self.assertEqual(estimate["raw_usd"], "0.0133")
+        self.assertEqual(estimate["buffered_usd"], "0.0147")
 
         boundary = transcribe_class.estimate_paid_usage([60 * 60, 60 * 60])
         self.assertEqual(boundary["billed_minutes"], 120)
-        self.assertEqual(boundary["buffered_usd"], "0.4840")
+        self.assertEqual(boundary["buffered_usd"], "0.4400")
         self.assertTrue(transcribe_class.within_paid_caps(boundary))
 
         over_duration = dict(boundary, total_seconds=7200.1)
