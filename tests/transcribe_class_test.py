@@ -169,12 +169,12 @@ class DurableStateTest(unittest.TestCase):
     def test_estimate_rounds_each_segment_and_enforces_caps(self):
         estimate = transcribe_class.estimate_paid_usage([60.1, 60.1])
         self.assertEqual(estimate["billed_minutes"], 4)
-        self.assertEqual(estimate["raw_usd"], "0.0147")
-        self.assertEqual(estimate["buffered_usd"], "0.0161")
+        self.assertEqual(estimate["raw_usd"], "0.0133")
+        self.assertEqual(estimate["buffered_usd"], "0.0147")
 
         boundary = transcribe_class.estimate_paid_usage([60 * 60, 60 * 60])
         self.assertEqual(boundary["billed_minutes"], 120)
-        self.assertEqual(boundary["buffered_usd"], "0.4840")
+        self.assertEqual(boundary["buffered_usd"], "0.4400")
         self.assertTrue(transcribe_class.within_paid_caps(boundary))
 
         over_duration = dict(boundary, total_seconds=7200.1)
@@ -220,8 +220,8 @@ class DurableStateTest(unittest.TestCase):
             self.assertEqual(len(snapshot["sha256"]), 64)
 
     def test_rate_freshness_has_a_fixed_thirty_day_boundary(self):
-        self.assertTrue(transcribe_class.rate_check_is_fresh(date(2026, 10, 12)))
-        self.assertFalse(transcribe_class.rate_check_is_fresh(date(2026, 10, 13)))
+        self.assertTrue(transcribe_class.rate_check_is_fresh(date(2026, 12, 27)))
+        self.assertFalse(transcribe_class.rate_check_is_fresh(date(2026, 12, 28)))
 
 
 @unittest.skipUnless(transcribe_class.tool_available("ffmpeg") and transcribe_class.tool_available("ffprobe"), "FFmpeg required")
@@ -339,9 +339,9 @@ class KeytermsAndSpeakerCountTest(unittest.TestCase):
         self.assertEqual(without["keyterms_surcharge_applied"], False)
         self.assertEqual(with_kw["keyterms_surcharge_applied"], True)
         # 加成套在 raw_usd（buffer 前），取「20%」與「每小時 $0.05」較高者：
-        # 1 小時 base $0.22，20% 是 $0.044，$0.05 較高 → raw $0.27
-        self.assertEqual(without["raw_usd"], "0.2200")
-        self.assertEqual(with_kw["raw_usd"], "0.2700")
+        # 1 小時 base $0.20，20% 是 $0.040，$0.05 較高 → raw $0.25
+        self.assertEqual(without["raw_usd"], "0.2000")
+        self.assertEqual(with_kw["raw_usd"], "0.2500")
         self.assertAlmostEqual(
             float(with_kw["buffered_usd"]), float(with_kw["raw_usd"]) * 1.10, places=3
         )
