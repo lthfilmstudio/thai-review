@@ -166,8 +166,14 @@ async function findBakedAudioUrl(text, lang) {
   return url;
 }
 
+/* tts_prompt 開頭的 [curious, conversational] 是給 ElevenLabs 的語氣標籤，
+   Google Worker／瀏覽器語音會照字念出來，退回這兩條路之前要拿掉。 */
+export function stripAudioTags(text) {
+  return String(text || '').replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
 export async function fetchWorkerTtsBlob(text, voice) {
-  const trimmed = (text || '').trim();
+  const trimmed = stripAudioTags(text);
   if (!trimmed) return null;
 
   const cacheKey = `${voice}|${trimmed}`;
@@ -470,7 +476,7 @@ export function speakTextWithPromise({ text, voice, lang, rate = 1, preferBaked 
         return;
       }
 
-      const utterance = new SpeechSynthesisUtterance(trimmed);
+      const utterance = new SpeechSynthesisUtterance(stripAudioTags(trimmed));
       utterance.lang = lang;
       utterance.rate = rate;
       const browserVoice = pickBrowserVoice(lang);

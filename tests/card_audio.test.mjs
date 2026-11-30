@@ -206,3 +206,10 @@ for (const action of ['keyboard P', 'cancelSpeech']) {
     cancelSpeech();
   });
 }
+
+test('stripAudioTags removes ElevenLabs tags before Google/browser fallback', async () => {
+  const { stripAudioTags } = await import('../src/tts.js');
+  assert.equal(stripAudioTags('[curious, conversational] เป็นอะไร'), 'เป็นอะไร');
+  assert.equal(stripAudioTags('ไม่ต้องเป็นห่วงนะ [gentle] ฉันสบายดี'), 'ไม่ต้องเป็นห่วงนะ ฉันสบายดี');
+  assert.equal(stripAudioTags('สวัสดี'), 'สวัสดี');
+});
