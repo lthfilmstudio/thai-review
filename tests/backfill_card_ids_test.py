@@ -283,11 +283,12 @@ class BackfillCardIdsTest(unittest.TestCase):
         )
         # 2026-10-06 加字母班 R1-1 共 31 張（14144→14175），碰撞數不變
         # 2026-11-27 加中級 1 實體課「中 1-實體1」284 張（14175→14459），碰撞數不變
-        self.assertEqual(report["summary"]["card_count"], 14459)
+        # 2026-12-03 加中級 1 實體課「中 1-實體2」390 張（14459→14849），碰撞數不變
+        self.assertEqual(report["summary"]["card_count"], 14849)
         # 2026-09-29 字卡審查寫回 Sheet 後多一組同內容卡（617→618、1280→1282）
         self.assertEqual(report["summary"]["collision_group_count"], 618)
         self.assertEqual(report["summary"]["collision_card_count"], 1282)
-        self.assertEqual(report["summary"]["unique_card_id_count"], 14459)
+        self.assertEqual(report["summary"]["unique_card_id_count"], 14849)
 
     def test_learning_snapshot_reports_collision_intersections(self):
         snapshot = json.loads(
