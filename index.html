@@ -163,7 +163,16 @@
         <button class="seg-btn active" data-voice-provider="elevenlabs">ElevenLabs v4</button>
         <button class="seg-btn" data-voice-provider="gcp">GCP</button>
       </div>
-      <div class="field-hint">ElevenLabs v4 使用 Mali 的泰文 MP3，GCP 使用線上語音。鎖屏模式固定使用 Mali。</div>
+      <div class="field-hint">ElevenLabs v4 使用 Mali 的泰文 MP3，GCP 使用線上語音。</div>
+    </div>
+
+    <div class="field">
+      <label class="field-label">老師課堂原音優先</label>
+      <div class="seg" id="segPreferReal" role="group" aria-label="老師課堂原音優先">
+        <button class="seg-btn active" data-real="off">關</button>
+        <button class="seg-btn" data-real="on">開</button>
+      </div>
+      <div class="field-hint">開啟後，字卡和聽力優先播放老師錄音。沒有錄音時使用上方選擇的聲音，鎖屏則用 Mali。</div>
     </div>
 
     <div class="field">
@@ -187,6 +196,8 @@
         <button class="seg-btn" data-gap="4">4s</button>
       </div>
     </div>
+
+    <div class="field" id="lockDownloads"></div>
 
     <div class="field">
       <label class="field-label">主題</label>

@@ -10,6 +10,7 @@ import {
   CHINESE_VOICE,
   fetchAudioBuffer,
   fetchWorkerTtsBlob,
+  getRealAudioBuffer,
   getZhAudioBuffer,
   zhLessonIdOf,
 } from './tts.js';
@@ -33,10 +34,12 @@ async function loadStaticAudioMap() {
   return audioMapPromise;
 }
 
-/* 抓一張卡的素材：泰文 MP3（必要）＋中文 zh sprite → worker TTS（有中文才需要）。 */
+/* 每張卡依原課次找老師錄音，缺錄音時用靜態泰文 MP3。 */
 async function fetchCardBuffers(item, options) {
   const lessonId = zhLessonIdOf(item.card);
-  const thaiBuf = await fetchAudioBuffer(item.audioUrl);
+  const real = options.preferReal ? await getRealAudioBuffer(item.card.thai, lessonId) : null;
+  if (!real && !item.audioUrl) throw new Error(`第 ${item.index + 1} 張找不到課堂原音或 ElevenLabs 靜態音檔`);
+  const thaiBuf = real || await fetchAudioBuffer(item.audioUrl);
   const zhText = (item.card?.zh || '').trim();
   let zhBuf = zhText ? await getZhAudioBuffer(zhText, lessonId) : null;
   if (zhText && !zhBuf) {
@@ -110,7 +113,10 @@ export async function prepareLockListenSession(cards, options = {}) {
   checkCancelled();
   const audioMap = await loadStaticAudioMap();
   const plan = planLockListenSession(cards, audioMap, { startIndex: 0, limit: cards.length });
-  if (plan.missing.length) {
+  if (options.preferReal && plan.missing.length) {
+    // 尚未查過原音的卡不能因缺少合成語音而略過。
+    plan.items = plan.items.concat(plan.missing).sort((a, b) => a.index - b.index);
+  } else if (plan.missing.length) {
     const first = plan.missing[0];
     throw new Error(`第 ${first.index + 1} 張找不到 ElevenLabs 靜態音檔`);
   }

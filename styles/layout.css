@@ -572,3 +572,25 @@
     color: var(--gold);
   }
 }
+
+.lock-downloads summary { cursor: pointer; padding: 8px 0; color: var(--gold); }
+.lock-download-list { max-height: 32vh; overflow: auto; overscroll-behavior: contain; }
+.lock-download-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--surface-hover);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.lock-download-delete {
+  display: block;
+  margin-left: auto;
+  padding: 8px 10px;
+  min-height: 40px;
+  color: var(--danger);
+  font-size: 12px;
+}
+.lock-download-delete:disabled { opacity: .5; }

@@ -457,6 +457,7 @@ export function openModal() {
   syncSegActive('#segRepeat', b => Number(b.dataset.repeat) === state.settings.repeat);
   syncSegActive('#segGap', b => b.dataset.gap === String(state.settings.gap));
   syncSegActive('#segVoiceProvider', b => b.dataset.voiceProvider === (state.settings.voiceProvider || 'elevenlabs'));
+  syncSegActive('#segPreferReal', b => b.dataset.real === (state.settings.preferReal ? 'on' : 'off'));
   syncSegActive('#segTheme', b => b.dataset.theme === state.settings.theme);
   document.getElementById('modalMask').classList.add('open');
 }

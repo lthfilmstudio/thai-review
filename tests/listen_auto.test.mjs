@@ -28,7 +28,7 @@ test('鎖屏自動準備只跑最新設定，避免洩題、失敗重送和全�
   state.lessons = [{ id: 'one', title: '第一課', cards }];
   state.currentLessonId = 'one';
   state.mode = 'listen';
-  state.settings.recallGap = 2;
+  state.settings.recallGap = 'auto';
   const el = {};
   const draw = () => renderListenMode(el, cards, draw, { workspaceId: 'test' });
   const flush = () => new Promise(resolve => setImmediate(resolve));
@@ -36,6 +36,7 @@ test('鎖屏自動準備只跑最新設定，避免洩題、失敗重送和全�
   draw();
   await flush();
   assert.doesNotMatch(el.innerHTML, /ทดสอบ|thot sop/);
+  assert.match(el.innerHTML, /aria-pressed="true" data-recall="auto">智慧/);
   assert.equal(mediaSession.metadata.title, '第一課');
   assert.doesNotMatch(JSON.stringify(mediaSession.metadata), /ทดสอบ|thot sop/);
   state.settings.rate = 0.8;

@@ -40,6 +40,12 @@ export function resolveStaticAudioUrl(card, audioMap) {
   return audioMap.get(text) || audioMap.get(normalizeThaiAudioText(text)) || null;
 }
 
+// 給使用者先說一遍的時間。以變速後的泰文音長為準，向上取半秒。
+export function recallDurationMs(setting, teacherEffMs) {
+  if (setting === 'auto') return Math.max(2000, Math.ceil(teacherEffMs * 1.5 / 500) * 500);
+  return Number(setting) * 1000;
+}
+
 /* 一般與鎖屏共用：有中文時先提示、留白，再重複老師泰文與跟讀。 */
 export function computeLockTimeline(zhMs, teacherMs, { repeat = 1, gap = 'auto', rate = 1, recallGap = 0 } = {}) {
   const teacherEffMs = teacherMs / rate;
@@ -49,9 +55,10 @@ export function computeLockTimeline(zhMs, teacherMs, { repeat = 1, gap = 'auto',
   if (zhMs > 0) {
     segments.push({ phase: 'meaning', startMs: 0, durMs: zhMs });
     t = zhMs;
-    if (recallGap > 0) {
-      segments.push({ phase: 'recall', startMs: t, durMs: recallGap * 1000 });
-      t += recallGap * 1000;
+    const recallMs = recallDurationMs(recallGap, teacherEffMs);
+    if (recallMs > 0) {
+      segments.push({ phase: 'recall', startMs: t, durMs: recallMs });
+      t += recallMs;
     }
   }
   for (let r = 0; r < repeat; r++) {

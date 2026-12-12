@@ -448,7 +448,7 @@ export function cancelSpeech() {
   return playbackGeneration;
 }
 
-export function speakTextWithPromise({ text, voice, lang, rate = 1, preferBaked = true, presetUrl = null, allowWorker = true }) {
+export function speakTextWithPromise({ text, voice, lang, rate = 1, preferBaked = true, presetUrl = null, allowWorker = true, realCard = null }) {
   cancelSpeech();
   const generation = playbackGeneration;
 
@@ -539,12 +539,18 @@ export function speakTextWithPromise({ text, voice, lang, rate = 1, preferBaked 
       });
     };
 
-    const baked = presetUrl
-      ? Promise.resolve(presetUrl) // zh sprite 切片等已備妥的 URL；播失敗照走 Worker fallback 鏈
-      : (preferBaked ? findBakedAudioUrl(trimmed, lang) : Promise.resolve(null));
-    baked.then(url => {
-      playAudio(url, allowWorker ? playWorkerAudio : fallback);
-    });
+    const playDefault = () => {
+      if (!isActive()) return;
+      const baked = presetUrl
+        ? Promise.resolve(presetUrl)
+        : (preferBaked ? findBakedAudioUrl(trimmed, lang) : Promise.resolve(null));
+      baked.then(url => playAudio(url, allowWorker ? playWorkerAudio : fallback));
+    };
+    // 在同一個播放世代內查找原音，換卡後不再啟動舊卡的備援語音。
+    if (realCard) {
+      getRealAudioUrl(realCard.thai, zhLessonIdOf(realCard))
+        .then(url => playAudio(url, playDefault), playDefault);
+    } else playDefault();
   });
 }
 
@@ -663,6 +669,7 @@ function cycleKey(card) {
     pickVoiceProvider(), pickVoice(), pickRate(),
     state.settings?.gap ?? 'auto', state.settings?.repeat || 1,
     state.settings?.recallGap ?? 0,
+    state.settings?.preferReal ? zhLessonIdOf(card) : '',
   ].join('|');
 }
 
@@ -686,15 +693,16 @@ async function buildListenCycleUncached(card, key) {
   const gap = state.settings?.gap ?? 'auto';
   const recallGap = state.settings?.recallGap ?? 0;
 
-  const thaiUrl = await resolveThaiAudioUrl(card);
+  const lessonId = zhLessonIdOf(card);
+  const real = state.settings?.preferReal ? await getRealAudioBuffer(card.thai, lessonId) : null;
+  const thaiBuf = real || await fetchAudioBuffer(await resolveThaiAudioUrl(card));
   const zhText = (card?.zh || '').trim();
-  let zhBuf = zhText ? await getZhAudioBuffer(zhText, zhLessonIdOf(card)) : null;
+  let zhBuf = zhText ? await getZhAudioBuffer(zhText, lessonId) : null;
   if (zhText && !zhBuf) {
     // sprite 缺料（新卡還沒重烤）→ 照舊 Worker；中文抓不到就略過，不擋整卡
     const zhUrl = await fetchWorkerTtsBlob(zhText, CHINESE_VOICE);
     if (zhUrl) zhBuf = await fetchAudioBuffer(zhUrl).catch(() => null);
   }
-  const thaiBuf = await fetchAudioBuffer(thaiUrl);
   // 音高保留變速：只套泰文老師語音，中文 zhBuf 完全不動。
   // rate===1 時直接沿用原始 buffer，整個 stretch 流程直接跳過（零額外成本）。
   const thaiPlayBuf = rate === 1 ? thaiBuf : stretchAudioBuffer(thaiBuf, rate);
@@ -740,10 +748,13 @@ async function buildListenCycleUncached(card, key) {
 const preparedCards = new Set();
 
 async function prepareCardAudio(card) {
-  const key = [card?.thai, card?.tts_prompt || '', card?.zh || '', pickVoiceProvider(), pickVoice()].join('|');
+  const lessonId = zhLessonIdOf(card);
+  const preferReal = state.settings?.preferReal;
+  const key = [card?.thai, card?.tts_prompt || '', card?.zh || '', pickVoiceProvider(), pickVoice(), lessonId, preferReal].join('|');
   if (preparedCards.has(key)) return;
-  const thaiUrl = await resolveThaiAudioUrl(card);
-  if (!String(thaiUrl).startsWith('blob:')) {
+  const real = preferReal ? await getRealAudioBuffer(card.thai, lessonId) : null;
+  const thaiUrl = real ? null : await resolveThaiAudioUrl(card);
+  if (thaiUrl && !String(thaiUrl).startsWith('blob:')) {
     const res = await fetch(thaiUrl); // 暖 SW runtime cache
     if (!res.ok) throw new Error(`thai ${res.status}`);
     await res.arrayBuffer();
@@ -751,7 +762,7 @@ async function prepareCardAudio(card) {
   const zhText = (card?.zh || '').trim();
   if (zhText) {
     // sprite 命中＝順便暖 timing + shard 的 SW cache；缺料才逐卡打 Worker
-    const zhBuf = await getZhAudioBuffer(zhText, zhLessonIdOf(card));
+    const zhBuf = await getZhAudioBuffer(zhText, lessonId);
     if (!zhBuf) await fetchWorkerTtsBlob(zhText, CHINESE_VOICE);
   }
   preparedCards.add(key);
@@ -880,6 +891,7 @@ export function speakWithPromise(card) {
     lang: 'th-TH',
     rate: pickRate(),
     preferBaked: pickVoiceProvider() === 'elevenlabs',
+    realCard: state.settings?.preferReal ? card : null,
   });
 }
 

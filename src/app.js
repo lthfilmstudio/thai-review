@@ -22,7 +22,8 @@ import { syncNow, syncThrottled, syncSoon, flushOnHide, lastSyncedAt, resetProgr
 import { recordGrade } from './grade-history.js';
 import { checkAndUnlock } from './achievements.js';
 import { getListenLog, speakCard, warmupVoices, preloadRealAudioAvailability } from './tts.js';
-import { lockSeek, stopListen } from './listen.js';
+import { lockSeek, stopListen, markLockFilesDeleted } from './listen.js';
+import { renderDownloads } from './downloads.js';
 import { exitDialogueGame } from './game-dialogue.js';
 import {
   createWorkspaceStorage, requireWorkspaceStorage as assertWorkspaceStorage,
@@ -489,7 +490,7 @@ function wireSegClick(sel, onPick) {
       document.querySelectorAll(`${sel} .seg-btn`).forEach(x => x.classList.remove('active'));
       b.classList.add('active');
       onPick(b);
-      if (state.mode === 'listen' && ['#segRate', '#segRepeat', '#segGap'].includes(sel)) {
+      if (state.mode === 'listen' && ['#segRate', '#segRepeat', '#segGap', '#segPreferReal'].includes(sel)) {
         rerender(workspaceStorage);
       }
     });
@@ -1175,6 +1176,9 @@ async function init() {
   document.getElementById('drawerMask').addEventListener('click', closeDrawer);
   document.getElementById('btnSettings').addEventListener('click', () => {
     openModal();
+    void renderDownloads(document.getElementById('lockDownloads'), {
+      workspaceId: storage.workspaceId, lessons: state.lessons, onDeleted: markLockFilesDeleted,
+    });
     updateSyncHint();
     void updateRuntimeHint();
   });
@@ -1218,6 +1222,7 @@ async function init() {
     state.settings.gap = b.dataset.gap === 'auto' ? 'auto' : Number(b.dataset.gap);
   });
   wireSegClick('#segVoiceProvider', b => { state.settings.voiceProvider = b.dataset.voiceProvider; });
+  wireSegClick('#segPreferReal', b => { state.settings.preferReal = b.dataset.real === 'on'; });
   wireSegClick('#segTheme', b => {
     state.settings.theme = b.dataset.theme;
     applyTheme();

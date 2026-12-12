@@ -221,10 +221,14 @@ export function renderCardMode(el, cards, rerender, opts = {}) {
             <button class="sent-btn" id="sentBtn" aria-label="AI 造例句">
               ${SVG_SPARK_ICON}<span>造 3 句</span>
             </button>
+            <button class="sent-btn" id="breakdownBtn" aria-label="AI 拆這句" aria-controls="breakdownList" aria-expanded="false">
+              ${SVG_SPARK_ICON}<span>拆這句</span>
+            </button>
             <button class="edit-card-btn" data-edit-card-key="${escapeHtml(card._cardKey || '')}" aria-label="編輯">
               ${SVG_EDIT}<span>編輯</span>
             </button>
           </div>
+          <div class="sent-list" id="breakdownList" aria-live="polite"></div>
           <div class="sent-list" id="sentList"></div>
         </div>
       </div>
@@ -343,6 +347,11 @@ export function renderCardMode(el, cards, rerender, opts = {}) {
   const sentList = document.getElementById('sentList');
   if (sentBtn && sentList) {
     wireSentenceButton(sentBtn, sentList, card.thai);
+  }
+  const breakdownBtn = document.getElementById('breakdownBtn');
+  const breakdownList = document.getElementById('breakdownList');
+  if (breakdownBtn && breakdownList) {
+    wireSentenceButton(breakdownBtn, breakdownList, card.thai, { breakdown: true });
   }
 
   const favBtn = document.getElementById('favBtn');

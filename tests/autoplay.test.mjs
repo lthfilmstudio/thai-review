@@ -289,6 +289,16 @@ test('recall is once after Chinese, independent of rate, repeat and shadowing ga
   }
 });
 
+test('智慧留白按變速後的泰文音長調整，僅在中文後出現一次', () => {
+  const options = { recallGap: 'auto', repeat: 3, gap: 1 };
+  const pauses = (zh, thai, rate = 1) => computeCycleTimeline(zh, thai, { ...options, rate })
+    .timeline.filter(s => s.phase === 'recall').map(s => [s.startMs, s.durMs]);
+  assert.deepEqual(pauses(900, 600), [[900, 2000]]);
+  assert.deepEqual(pauses(900, 3100), [[900, 5000]]);
+  assert.deepEqual(pauses(900, 3200, 0.8), [[900, 6000]]);
+  assert.deepEqual(pauses(0, 4000), []);
+});
+
 test('auto gap plays adaptive silence sized to teacher duration', async () => {
   resetRuntime();
   state.lessons = [{

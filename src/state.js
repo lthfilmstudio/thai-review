@@ -196,7 +196,8 @@ export const state = {
     rate: 1,
     repeat: 3,
     gap: 'auto',             // number | 'auto'
-    recallGap: 0,            // 中文後留白（秒），每張卡一次
+    recallGap: 0,            // 中文後留白（秒或 'auto'），每張卡一次
+    preferReal: false,
     theme: 'dark',           // 'auto' | 'dark' | 'light'（預設鎖深色）
     voiceProvider: 'elevenlabs', // 'elevenlabs' | 'gcp'
     voice: 'th-TH-Neural2-C',// GCP TTS voice id（thai-tts-proxy 走 Neural2 / Chirp3-HD）

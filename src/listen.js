@@ -5,7 +5,7 @@
 import { state, filteredCards, currentLesson, saveDeviceState } from './state.js';
 import { prepareLockListenSession } from './listen-lock.js';
 import { lockIdentity, readProgress, saveProgress, readLockFile, saveLockFile } from './listen-cache.js';
-import { findLockPosition } from './listen-static.js';
+import { findLockPosition, recallDurationMs } from './listen-static.js';
 import {
   CHINESE_VOICE,
   buildListenCycle,
@@ -48,7 +48,7 @@ let lockContext = null;
 const WARM_AHEAD = 20;  // 播放中預先拼好後面幾張卡（約 5 分鐘鎖屏糧倉）
 const PLAYBACK_RATES = [0.6, 0.8, 1, 1.2];
 const GAP_OPTIONS = ['auto', 1, 2, 3, 4];
-const RECALL_OPTIONS = [0, 2, 4];
+const RECALL_OPTIONS = [0, 2, 4, 'auto'];
 
 function phaseLabel(phase) {
   if (phase === 'meaning') return '中文提示';
@@ -58,7 +58,7 @@ function phaseLabel(phase) {
 
 /* 按播放就把整堂課來源音檔抓下來，之後拼卡不碰網路。 */
 function kickLessonDownload(cards) {
-  const key = `${state.currentLessonId}|${state.settings.voiceProvider}|${state.settings.voice}`;
+  const key = `${state.currentLessonId}|${state.settings.voiceProvider}|${state.settings.voice}|${state.settings.preferReal}`;
   if (dlState?.key === key && (dlState.running || dlState.done === dlState.total)) return;
   dlState = { key, done: 0, total: cards.length, failed: 0, running: true };
   renderDlStatus();
@@ -104,7 +104,7 @@ async function warmUpcomingCycles(cards, version) {
 }
 
 function lockRecallEnabled() {
-  return playbackMode === 'lock' && state.settings.recallGap > 0;
+  return playbackMode === 'lock' && (state.settings.recallGap === 'auto' || state.settings.recallGap > 0);
 }
 
 function listenAnswerHtml(card, phase) {
@@ -185,10 +185,10 @@ export function renderListenMode(el, cards, advanceCb, storage) {
           <div style="font-size:12px;font-weight:500" id="lockListenStatus">${escapeHtml(lockStatus)}</div>
         </div>
         <div class="setting-row">
-          <div class="setting-label">中文後留白</div>
+          <div class="setting-label">中文後留白<span class="recall-help" id="recallHelp" ${state.settings.recallGap === 'auto' ? '' : 'hidden'}>至少 2 秒，長句延長</span></div>
           <div class="listen-rate-seg" id="listenRecallSeg" role="group" aria-label="中文後留白">
             ${RECALL_OPTIONS.map(seconds => `
-              <button class="listen-rate-btn ${state.settings.recallGap === seconds ? 'active' : ''}" aria-pressed="${state.settings.recallGap === seconds}" data-recall="${seconds}">${seconds ? seconds + ' 秒' : '關'}</button>
+              <button class="listen-rate-btn ${state.settings.recallGap === seconds ? 'active' : ''}" aria-pressed="${state.settings.recallGap === seconds}" data-recall="${seconds}">${seconds === 'auto' ? '智慧' : seconds ? seconds + ' 秒' : '關'}</button>
             `).join('')}
           </div>
         </div>
@@ -247,8 +247,9 @@ export function renderListenMode(el, cards, advanceCb, storage) {
   });
   document.getElementById('listenRecallSeg')?.addEventListener('click', e => {
     const btn = e.target.closest('[data-recall]');
-    if (!btn || Number(btn.dataset.recall) === state.settings.recallGap) return;
-    state.settings.recallGap = Number(btn.dataset.recall);
+    if (!btn || btn.dataset.recall === String(state.settings.recallGap)) return;
+    state.settings.recallGap = btn.dataset.recall === 'auto' ? 'auto' : Number(btn.dataset.recall);
+    document.getElementById('recallHelp').hidden = state.settings.recallGap !== 'auto';
     saveDeviceState();
     if (playbackMode === 'lock') { onAdvance?.('rerender'); return; }
     e.currentTarget.querySelectorAll('[data-recall]').forEach(option => {
@@ -371,8 +372,8 @@ function clearLockSession() {
 }
 
 function configureLock(cards, workspaceId) {
-  const { repeat, gap, recallGap, rate } = state.settings;
-  const options = { repeat, gap, recallGap, rate };
+  const { repeat, gap, recallGap, rate, preferReal } = state.settings;
+  const options = { repeat, gap, recallGap, rate, preferReal };
   const identity = lockIdentity(workspaceId, state.currentLessonId, cards, options);
   if (lockContext?.identity.key === identity.key && lockContext.identity.signature === identity.signature) {
     if (lockSession) state.cardIndex = findLockPosition(lockSession.entries, lockSession.resumeMs).entry.cardIndex;
@@ -416,6 +417,12 @@ function useLockFile(context, file, stored) {
   lockUiLast = { entryIndex: -1, segKey: '' };
   showLockStorage(lockSession);
   syncLockUi(lockSession, resumeMs);
+}
+
+export function markLockFilesDeleted(keys) {
+  if (!lockSession || !keys.includes(lockSession.identity.key)) return;
+  lockSession.stored = false;
+  showLockStorage(lockSession);
 }
 
 function showLockStorage(session) {
@@ -601,7 +608,7 @@ async function runListenStep(version) {
       presetUrl: zhSpriteUrl,
     });
     if (!state.listen.playing || version !== runVersion) return;
-    const recallMs = state.settings.recallGap * 1000;
+    const recallMs = recallDurationMs(state.settings.recallGap, estimateTeacherMs(card));
     if (zhMs > 0 && recallMs > 0) {
       state.listen.phase = 'recall';
       updateTeacherLabel(phaseLabel('recall'));
