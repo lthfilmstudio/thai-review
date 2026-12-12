@@ -4,7 +4,7 @@ import {
   state, loadDeviceStateResult, saveState as persistState, localDateKey, setGradeFromLedger,
   STORAGE_KEY, projectHydratedWorkspaceState, projectWorkspaceAuxiliaryState,
   mergeWorkspaceHydration,
-  DEFAULT_SHEET_URL,
+  DEFAULT_SHEET_URL, practiceLessons,
   filteredCards, setGrade, shuffleCurrentLesson, isSrsActive, cardKey,
   saveLessonsCache, loadLessonsCache,
   setLastSync, getLastSync, formatLastSync,
@@ -130,7 +130,7 @@ export async function ensureAllLoaded() {
 
 function replaceRuntimeCatalog(catalog, storage) {
   const runtimeStorage = requireWorkspaceStorage(storage);
-  const lessons = catalog.lessons.map(lesson => ({ ...lesson, _loaded: true }));
+  const lessons = practiceLessons(catalog.lessons).map(lesson => ({ ...lesson, _loaded: true }));
   const sameStructure = lessons.length === state.lessons.length
     && lessons.every((lesson, index) => lesson.id === state.lessons[index]?.id);
   state.lessons = lessons;
@@ -987,7 +987,7 @@ async function init() {
   if (settleEvent.type === 'protected') {
     showToast(`昨天沒開，用掉 ${settleEvent.spent} 個安神保護幫你保住連續天數`);
   }
-  state.lessons = bootResult.catalog.lessons;
+  state.lessons = practiceLessons(bootResult.catalog.lessons);
 
   practiceLedgerWorkspaceId = bootResult.workspaceId;
   practiceResetPort = practiceLedger.port || (practiceConnection
@@ -1249,7 +1249,7 @@ async function init() {
         const fresh = await loadLessonsSmart({ force: true, runtimeStorage: storage });
         if (!fresh || !fresh.length) throw new Error('沒抓到課程');
         // 完整 catalog 驗證成功後，loadLessonsSmart 才會更新新版 cache。
-        state.lessons = fresh;
+        state.lessons = practiceLessons(fresh);
         state.currentLessonId = state.lessons[0]?.id || null;
         state.cardIndex = 0;
         state.flipped = false;
@@ -1407,7 +1407,7 @@ async function init() {
       const fresh = await loadLessonsSmart({ force: true, runtimeStorage: storage });
       if (!fresh || !fresh.length) throw new Error('沒抓到課程');
 
-      state.lessons = fresh;
+      state.lessons = practiceLessons(fresh);
       if (!state.lessons.find(l => l.id === state.currentLessonId) &&
           state.currentLessonId !== '__ALL__' && state.currentLessonId !== '__FAV__') {
         state.currentLessonId = state.lessons[0]?.id || null;

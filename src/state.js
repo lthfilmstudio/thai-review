@@ -149,6 +149,13 @@ export function formatLastSync(ts) {
    使用者未在設定填自訂 URL 時，就用這個。 */
 export const DEFAULT_SHEET_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQzG3dKsEvQSsMxu4d1cwTMyvzUaq7kPK2Nwlg2qVZvzEmVhO4IS6D9lPirt4-cRbfokXbQNgvBWo9C/pubhtml';
 
+// R1-1 已收錄於字母複習網站。保留完整來源給歷史進度比對，只從主站練習移除。
+export function practiceLessons(lessons, input = state.settings.sheetInput) {
+  const url = (input || '').trim() || DEFAULT_SHEET_URL;
+  if (url !== DEFAULT_SHEET_URL) return lessons;
+  return lessons.filter(lesson => lesson.id !== 'gid-1976565145');
+}
+
 export const DEMO_LESSONS = [
   { id: 'demo-12', title: '第 12 堂（示範）', cards: [
     { thai: 'สวัสดีครับ', karaoke: 'sà-wàt-dee kráp', zh: '你好（男生用）', type: 'word', note: '男性使用' },
