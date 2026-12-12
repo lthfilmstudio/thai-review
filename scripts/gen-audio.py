@@ -23,12 +23,13 @@ from zoneinfo import ZoneInfo
 
 
 # 2026-10-02 全部改用 Aom（Eleven v4）；舊 Jessica 音檔 audio/jessica-v1 已移出部署目錄
-DEFAULT_VOICE_NAME = "Aom - Gentle, Confident, Smooth"
-DEFAULT_VOICE_ID = "nealpwJT5tCyJFKDzEq8"
+# 2026-12-12 Aom 即將下架，全部改用 Mali（Eleven v4）；Aom 音檔移到 out/aom-v4-retired/
+DEFAULT_VOICE_NAME = "Mali - Natural & Clear Thai"
+DEFAULT_VOICE_ID = "7XW5JhaNn90bnFojQ5DA"
 DEFAULT_MODEL_ID = "eleven_v4"
 DEFAULT_LANGUAGE_CODE = "th"
 DEFAULT_OUTPUT_FORMAT = "mp3_44100_128"
-DEFAULT_AUDIO_PREFIX = "audio/aom-v4"
+DEFAULT_AUDIO_PREFIX = "audio/mali-v4"
 DEFAULT_OUT_DIR = Path("out")
 DEFAULT_TTS_PROMPTS_PATH = Path("tts-prompts.json")
 DEFAULT_USD_PER_1K_CHARS = 0.10
