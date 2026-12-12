@@ -258,6 +258,22 @@
 .card.front.listen-first { gap: 30px; }
 .card.front.listen-first .thai-stack { gap: 21px; }
 
+.seg.reverse-modes { align-self: center; margin-bottom: 6px; }
+.reverse-modes .seg-btn { padding: 7px 18px; font-size: 13px; }
+.card.front.recall-front {
+  padding: 14px;
+  gap: 10px;
+  overflow-y: auto;
+  justify-content: safe center;
+}
+.recall-front .thai-stack { gap: 12px; }
+.recall-front .zh-reveal-slot:empty,
+.recall-front .recall-tools:empty { display: none; }
+.recall-tools { display: flex; gap: 8px; }
+.recall-front .yg-btn { font-size: 13px; min-height: 36px; }
+#checkThaiBtn { background: var(--gold); color: var(--panel); padding: 10px 18px; border-radius: 24px; }
+#recallStatus { font-size: 13px; color: var(--text-soft); text-align: center; }
+
 @media (max-width: 640px) {
   .card.front.listen-first { gap: 24px; }
 }

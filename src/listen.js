@@ -2,7 +2,7 @@
    手機背景 / 鎖屏播放：全程用 tts.js 的共用 <audio> 串聲音鏈，
    跟讀空白也是播真靜音音檔（不是 setTimeout），audio session 不會斷。 */
 
-import { state, filteredCards, saveDeviceState } from './state.js';
+import { state, filteredCards, currentLesson, saveDeviceState } from './state.js';
 import { prepareLockListenSession } from './listen-lock.js';
 import { lockIdentity, readProgress, saveProgress, readLockFile, saveLockFile } from './listen-cache.js';
 import { findLockPosition } from './listen-static.js';
@@ -103,6 +103,22 @@ async function warmUpcomingCycles(cards, version) {
   }
 }
 
+function lockRecallEnabled() {
+  return playbackMode === 'lock' && state.settings.recallGap > 0;
+}
+
+function listenAnswerHtml(card, phase) {
+  const hide = lockRecallEnabled() && card.zh?.trim() && phase !== 'teacher' && phase !== 'repeat';
+  return `
+    <div class="listen-body">
+      ${hide ? '<div class="listen-kara">先試著說出泰文</div>' : `
+        <div class="thai-main thai-listen">${escapeHtml(card.thai)}</div>
+        <div class="thai-sub-text">${escapeHtml(card.thai)}</div>`}
+    </div>
+    ${hide ? '' : `<div class="listen-kara">${escapeHtml(card.karaoke)}</div>`}
+  `;
+}
+
 export function renderListenMode(el, cards, advanceCb, storage) {
   onAdvance = advanceCb;
   if (playbackMode === 'lock') configureLock(cards, storage?.workspaceId);
@@ -111,19 +127,18 @@ export function renderListenMode(el, cards, advanceCb, storage) {
   const card = cards[i];
   const rep = state.settings.repeat;
   const curRep = state.listen.repeatCount;
+  const phase = playbackMode === 'lock'
+    ? (lockSession && findLockPosition(lockSession.entries, lockSession.resumeMs)?.segment?.phase) || 'meaning'
+    : state.listen.phase;
 
   el.innerHTML = `
     <div class="listen-wrap">
       <div class="listen-card">
         <div class="listen-info">第 ${i + 1} / ${cards.length} · 重複 ${Math.min(curRep + 1, rep)}/${rep}</div>
-        <div class="listen-body">
-          <div class="thai-main thai-listen">${escapeHtml(card.thai)}</div>
-          <div class="thai-sub-text">${escapeHtml(card.thai)}</div>
-        </div>
-        <div class="listen-kara">${escapeHtml(card.karaoke)}</div>
+        <div id="listenAnswer">${listenAnswerHtml(card, phase)}</div>
         <div class="listen-zh">${escapeHtml(card.zh)}</div>
         <div class="listen-divider"></div>
-        <div class="phase-row"><div class="phase-dot teacher"></div><div class="phase-label" id="phaseTeacherLabel">${phaseLabel(state.listen.phase)}</div></div>
+        <div class="phase-row"><div class="phase-dot teacher"></div><div class="phase-label" id="phaseTeacherLabel">${phaseLabel(phase)}</div></div>
         <div class="phase-track"><div class="phase-fill teacher" id="barT"></div></div>
         <div class="phase-row"><div class="phase-dot repeat"></div><div class="phase-label">換你跟讀</div></div>
         <div class="phase-track"><div class="phase-fill repeat" id="barR"></div></div>
@@ -167,7 +182,7 @@ export function renderListenMode(el, cards, advanceCb, storage) {
         </div>
         <div class="setting-row" id="lockStatusRow" style="${playbackMode === 'lock' ? '' : 'display:none'}">
           <div class="setting-label">鎖屏音檔</div>
-          <div style="font-size:12px;font-weight:500" id="lockListenStatus">${escapeHtml(lockStatus || '先按準備')}</div>
+          <div style="font-size:12px;font-weight:500" id="lockListenStatus">${escapeHtml(lockStatus)}</div>
         </div>
         <div class="setting-row">
           <div class="setting-label">中文後留白</div>
@@ -213,7 +228,7 @@ export function renderListenMode(el, cards, advanceCb, storage) {
   });
   document.getElementById('listenPlaybackSeg')?.addEventListener('click', e => {
     const btn = e.target.closest('[data-playback]');
-    if (!btn) return;
+    if (!btn || btn.dataset.playback === playbackMode) return;
     stopListen();
     clearLockSession();
     playbackMode = btn.dataset.playback === 'lock' ? 'lock' : 'normal';
@@ -305,14 +320,17 @@ function mainButtonLabel() {
   if (state.listen.playing) return '❚❚';
   if (playbackMode === 'lock') {
     if (lockPreparing) return '…';
-    if (!lockSession) return '準備';
+    if (!lockSession) return lockContext?.failed ? '重試' : '準備';
   }
   return '▶';
 }
 
 function mainButtonAria() {
   if (state.listen.playing) return '暫停';
-  if (playbackMode === 'lock' && !lockSession) return '準備鎖屏長音檔';
+  if (playbackMode === 'lock' && !lockSession) {
+    if (lockPreparing) return '正在準備鎖屏音檔';
+    return lockContext?.failed ? '重試準備鎖屏音檔' : '準備鎖屏長音檔';
+  }
   return '播放';
 }
 
@@ -335,7 +353,7 @@ function setLockStatus(text) {
 
 function renderLockStatus() {
   const el = document.getElementById('lockListenStatus');
-  if (el) el.textContent = lockStatus || '先按準備';
+  if (el) el.textContent = lockStatus;
 }
 
 function isLockPlaying() {
@@ -343,6 +361,7 @@ function isLockPlaying() {
 }
 
 function clearLockSession() {
+  clearTimeout(lockContext?.timer);
   lockContext = null; // 換課或改設定後，舊的讀取／合成結果失效
   if (lockSession) URL.revokeObjectURL(lockSession.url);
   lockSession = null;
@@ -372,7 +391,17 @@ function configureLock(cards, workspaceId) {
     if (context !== lockContext) return;
     lockPreparing = false;
     if (file) useLockFile(context, file, true);
-    else setLockStatus('按準備，完成前請留在此頁');
+    else if (context.lessonId === '__ALL__') setLockStatus('全部混合檔案較大，按準備開始');
+    else {
+      // 等使用者調完語速、留白等設定，再準備最後選定的版本。
+      lockPreparing = true;
+      setLockStatus('自動準備中，請保持螢幕開啟');
+      context.timer = setTimeout(() => {
+        if (context !== lockContext) return;
+        lockPreparing = false;
+        void prepareLockSession(true);
+      }, 500);
+    }
     updateMainButton();
   });
 }
@@ -394,15 +423,16 @@ function showLockStorage(session) {
     (session.progressOk ? '' : ' · 進度未儲存'));
 }
 
-async function prepareLockSession() {
+async function prepareLockSession(automatic = false) {
   const context = lockContext;
   if (lockPreparing || !context) return;
   lockPreparing = true;
-  setLockStatus('準備中…');
+  setLockStatus('準備中，請保持螢幕開啟');
   updateMainButton();
   try {
     const file = await prepareLockListenSession(context.cards, {
       ...context.options,
+      automatic,
       isCancelled: () => context !== lockContext,
       onProgress: (done, total) => {
         if (context === lockContext) setLockStatus(`準備中 ${done}/${total} · 請保持螢幕開啟`);
@@ -415,6 +445,7 @@ async function prepareLockSession() {
   } catch (e) {
     if (context !== lockContext) return;
     logListenEvent(`lock-fail ${e?.message || e}`);
+    context.failed = true;
     setLockStatus(`失敗：${e?.message || e}`);
   } finally {
     if (context === lockContext) {
@@ -715,6 +746,10 @@ function syncLockUi(session, ms) {
   if (segKey !== lockUiLast.segKey) {
     lockUiLast.segKey = segKey;
     state.listen.phase = segment?.phase || 'teacher';
+    if (lockRecallEnabled()) {
+      const answer = document.getElementById('listenAnswer');
+      if (answer) answer.innerHTML = listenAnswerHtml(lockContext.cards[entry.cardIndex], state.listen.phase);
+    }
     if (typeof segment?.rep === 'number') state.listen.repeatCount = segment.rep;
     updateTeacherLabel(phaseLabel(segment?.phase));
     updateRepeatInfo();
@@ -816,10 +851,12 @@ function registerMediaSessionHandlers() {
 function updateMediaSessionMetadata(card) {
   if (!('mediaSession' in navigator) || !window.MediaMetadata) return;
   try {
+    // 裝置可能保留上一段的通知，反射練習全程只顯示課名與卡號。
+    const info = lockRecallEnabled()
+      ? { title: currentLesson()?.title || '清心安神', artist: `第 ${state.cardIndex + 1} / ${lockContext.cards.length} 張`, album: '聽力練習' }
+      : { title: card.thai || '清心安神', artist: card.karaoke || '', album: card.zh || '' };
     navigator.mediaSession.metadata = new MediaMetadata({
-      title: card.thai || '清心安神',
-      artist: card.karaoke || '',
-      album: card.zh || '',
+      ...info,
       artwork: [
         { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' },
         { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' },

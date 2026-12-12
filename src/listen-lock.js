@@ -34,11 +34,16 @@ async function loadStaticAudioMap() {
 }
 
 /* 抓一張卡的素材：泰文 MP3（必要）＋中文 zh sprite → worker TTS（有中文才需要）。 */
-async function fetchCardBuffers(item) {
+async function fetchCardBuffers(item, options) {
+  const lessonId = zhLessonIdOf(item.card);
   const thaiBuf = await fetchAudioBuffer(item.audioUrl);
   const zhText = (item.card?.zh || '').trim();
-  let zhBuf = zhText ? await getZhAudioBuffer(zhText, zhLessonIdOf(item.card)) : null;
+  let zhBuf = zhText ? await getZhAudioBuffer(zhText, lessonId) : null;
   if (zhText && !zhBuf) {
+    // 自動準備只取現成素材，不因切換課程或網路故障就送出線上合成要求。
+    if (options.automatic || options.isCancelled?.()) {
+      throw new Error(`第 ${item.index + 1} 張缺少中文音檔，請連線後按重試`);
+    }
     try {
       const zhUrl = await fetchWorkerTtsBlob(zhText, CHINESE_VOICE);
       if (zhUrl) zhBuf = await fetchAudioBuffer(zhUrl);
@@ -119,7 +124,7 @@ export async function prepareLockListenSession(cards, options = {}) {
   try {
     for (let i = 0; i < count; i += BATCH_SIZE) {
       checkCancelled();
-      const decoded = await Promise.all(plan.items.slice(i, i + BATCH_SIZE).map(fetchCardBuffers));
+      const decoded = await Promise.all(plan.items.slice(i, i + BATCH_SIZE).map(item => fetchCardBuffers(item, options)));
       checkCancelled();
       const batch = await renderBatch(decoded, entries, totalMs, options);
       checkCancelled();

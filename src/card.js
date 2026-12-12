@@ -3,7 +3,7 @@
    reverse=true：正面先只有播放鈕，按「顯示中文」才淡入中文；泰文在背面。 */
 
 import { state, isFavorite, toggleFavorite, srsEntryOf, cardKey } from './state.js';
-import { speakCard, cancelSpeech, isCurrentPlaybackGeneration, playUrlWithPromise, zhLessonIdOf, hasRealAudio, getRealAudioUrl } from './tts.js';
+import { speakCard, cancelSpeech, isCurrentPlaybackGeneration, playUrlWithPromise, zhLessonIdOf, hasRealAudio, getRealAudioUrl, getZhAudioUrl, speakTextWithPromise } from './tts.js';
 import { escapeHtml } from './ui.js';
 import { wireSentenceButton, SVG_SPARK_ICON } from './sentence.js';
 import { nextReview, formatNextReview } from './srs.js';
@@ -19,6 +19,39 @@ const SVG_STAR_OUTLINE = '<svg width="14" height="14" viewBox="0 0 24 24" fill="
 const SVG_STAR_FILLED = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
 
 let cardAudioRenderGeneration = 0;
+const RECALL_KEY = 'thai-review-reverse-recall';
+let recallEnabled = false;
+try { recallEnabled = localStorage.getItem(RECALL_KEY) === '1'; } catch { /* 裝置偏好可省略 */ }
+let recallCard = null;
+
+// 只提示開頭一至兩個字素，保留聲調符號，至少留一個實字給自己想。
+export function thaiHint(text) {
+  const thai = String(text || '').trim().split('/')[0].trim().replace(/[^\p{L}\p{N}\p{M}]+$/u, '');
+  const units = typeof Intl.Segmenter === 'function'
+    ? Array.from(new Intl.Segmenter('th').segment(thai), part => part.segment)
+    : thai.match(/\P{M}\p{M}*/gu) || [];
+  if (units.length < 2) return '';
+  return units.slice(0, units.length >= 5 ? 2 : 1).join('').trim() + '…';
+}
+
+function clearRecallCard() {
+  if (!recallCard) return;
+  recallCard = null;
+  cancelSpeech();
+}
+
+async function playChinese(card, loadZh, speak) {
+  const current = recallCard;
+  const generation = cancelSpeech();
+  current.generation = generation;
+  const url = await loadZh(card.zh, zhLessonIdOf(card)).catch(() => null);
+  if (current !== recallCard || state.flipped || !isCurrentPlaybackGeneration(generation)) return;
+  // 找不到預錄音時只用裝置內建語音，避免切卡自動觸發雲端合成。
+  const duration = await speak({ text: card.zh, lang: 'zh-TW', presetUrl: url, preferBaked: false, allowWorker: false });
+  if (current !== recallCard || state.flipped || current.generation !== generation) return;
+  const message = document.getElementById('recallStatus');
+  if (message) message.textContent = duration ? '換你說泰文' : '請點播放或顯示中文';
+}
 
 // 每次卡片 render 都作廢前一張卡尚未完成的真人音檔 lookup。
 export function beginCardAudioRender() {
@@ -32,6 +65,7 @@ export function isCurrentCardAudioRender(generation) {
 
 export function invalidateCardAudioRender() {
   cardAudioRenderGeneration += 1;
+  clearRecallCard();
 }
 
 function youglishUrl(thai) {
@@ -48,7 +82,23 @@ function zhFrontHtml(card) {
   `;
 }
 
-function frontBody(card, reverse, zhRevealed) {
+function frontBody(card, reverse, zhRevealed, recall) {
+  if (recall) {
+    const hint = thaiHint(card.thai);
+    const hasZh = !!card.zh?.trim();
+    return `
+      <div class="thai-stack">
+        ${hasZh ? `<button class="play-btn play-btn-lg" id="playFront" aria-label="播放中文">${SVG_PLAY}</button>` : ''}
+        <div id="recallStatus" role="status">${hasZh ? '聽中文，說泰文' : '這張卡沒有中文，可翻面聽泰文'}</div>
+        <div class="recall-tools">
+          ${hasZh && !zhRevealed ? '<button class="yg-btn" id="zhRevealBtn">顯示中文</button>' : ''}
+          ${hint ? `<button class="yg-btn" id="thaiHintBtn">${recallCard.hinted ? escapeHtml(hint) : '提示首字'}</button>` : ''}
+        </div>
+        <div class="zh-reveal-slot" id="zhRevealSlot">${zhRevealed ? zhFrontHtml(card) : ''}</div>
+        <button class="yg-btn" id="checkThaiBtn">${SVG_PLAY} 播泰文對答案</button>
+      </div>
+    `;
+  }
   if (reverse) {
     return `
       <div class="thai-stack">
@@ -89,7 +139,7 @@ function backBody(card, reverse) {
   `;
 }
 
-export function renderCardMode(el, cards, _onGrade, opts = {}) {
+export function renderCardMode(el, cards, rerender, opts = {}) {
   const audioRenderGeneration = beginCardAudioRender();
   const reverse = !!opts.reverse;
   const realAudioAvailable = opts.hasRealAudio || hasRealAudio;
@@ -102,6 +152,15 @@ export function renderCardMode(el, cards, _onGrade, opts = {}) {
 
   // 換到別張卡就把中文蓋回去；同一張卡重畫（同步、原音索引載完）維持打開
   const zhRevealKey = card._cardKey || cardKey(card);
+  const recall = reverse && recallEnabled;
+  const promptKey = recall ? JSON.stringify([state.currentLessonId, i, zhRevealKey, card.zh, card.thai]) : null;
+  const newPrompt = recall && recallCard?.key !== promptKey;
+  if (!recall || newPrompt) clearRecallCard();
+  if (newPrompt) {
+    recallCard = { key: promptKey, hinted: false };
+    state.zhRevealedKey = null;
+  }
+  const playPrompt = () => playChinese(card, opts.getZhAudioUrl || getZhAudioUrl, opts.speakText || speakTextWithPromise);
   if (state.zhRevealedKey !== zhRevealKey) state.zhRevealedKey = null;
   const zhRevealed = reverse && state.zhRevealedKey !== null;
 
@@ -130,18 +189,23 @@ export function renderCardMode(el, cards, _onGrade, opts = {}) {
         ${reviewHint}
       </div>
     ` : ''}
+    ${reverse ? `
+      <div class="seg reverse-modes" role="group" aria-label="中文練習方式">
+        <button class="seg-btn${recall ? '' : ' active'}" id="listenThaiMode" aria-pressed="${!recall}">先聽泰文</button>
+        <button class="seg-btn${recall ? ' active' : ''}" id="recallThaiMode" aria-pressed="${recall}">聽中反射</button>
+      </div>` : ''}
     <div class="progress-row">
       <div class="progress-track"><div class="progress-bar" style="width:${pct}%"></div></div>
       <div class="progress-count">${i + 1} / ${cards.length}</div>
     </div>
     <div class="card-stage${state.flipped ? ' flipped' : ''}" id="cardStage">
       <div class="card-inner">
-        <div class="card front${reverse ? ' listen-first' : ''}">
+        <div class="card front${recall ? ' recall-front' : reverse ? ' listen-first' : ''}"${recall && state.flipped ? ' inert' : ''}>
           <div class="card-tag">${tag}</div>
-          ${frontBody(card, reverse, zhRevealed)}
-          <div class="flip-hint">TAP CARD TO FLIP</div>
+          ${frontBody(card, reverse, zhRevealed, recall)}
+          ${recall ? '' : '<div class="flip-hint">TAP CARD TO FLIP</div>'}
         </div>
-        <div class="card back">
+        <div class="card back"${recall && !state.flipped ? ' inert' : ''}>
           <div class="card-tag">${tag}</div>
           ${backBody(card, reverse)}
           <div class="back-actions">
@@ -196,6 +260,27 @@ export function renderCardMode(el, cards, _onGrade, opts = {}) {
   `;
 
   const stage = document.getElementById('cardStage');
+  function setRecall(enabled) {
+    if (recall === enabled || document.body?.dataset.ledgerSaving) return;
+    cancelSpeech();
+    recallEnabled = enabled;
+    try { localStorage.setItem(RECALL_KEY, enabled ? '1' : '0'); } catch { /* 本次仍可切換 */ }
+    state.flipped = false;
+    state.zhRevealedKey = null;
+    rerender();
+  }
+  document.getElementById('listenThaiMode')?.addEventListener('click', () => setRecall(false));
+  document.getElementById('recallThaiMode')?.addEventListener('click', () => setRecall(true));
+  function flip() {
+    state.flipped = !state.flipped;
+    stage.classList.toggle('flipped', state.flipped);
+    if (!recall) return;
+    stage.querySelector('.front').inert = state.flipped;
+    stage.querySelector('.back').inert = !state.flipped;
+    if (state.flipped) speakCard(card);
+    else if (card.zh?.trim()) void playPrompt();
+    else cancelSpeech();
+  }
   stage.addEventListener('click', e => {
     if (
       e.target.closest('.play-btn') ||
@@ -205,8 +290,16 @@ export function renderCardMode(el, cards, _onGrade, opts = {}) {
       e.target.closest('.edit-card-btn') ||
       e.target.closest('.sent-list')
     ) return;
-    state.flipped = !state.flipped;
-    stage.classList.toggle('flipped', state.flipped);
+    flip();
+  });
+  document.getElementById('checkThaiBtn')?.addEventListener('click', e => {
+    e.stopPropagation();
+    flip();
+  });
+  document.getElementById('thaiHintBtn')?.addEventListener('click', e => {
+    e.stopPropagation();
+    recallCard.hinted = !recallCard.hinted;
+    e.currentTarget.textContent = recallCard.hinted ? thaiHint(card.thai) : '提示首字';
   });
 
   document.getElementById('playBack')?.addEventListener('click', e => {
@@ -216,13 +309,16 @@ export function renderCardMode(el, cards, _onGrade, opts = {}) {
 
   document.getElementById('playFront')?.addEventListener('click', e => {
     e.stopPropagation();
-    speakCard(card);
+    if (recall) void playPrompt();
+    else speakCard(card);
   });
+  if (newPrompt && !state.flipped && card.zh?.trim()) void playPrompt();
 
   // 顯示中文：只換 slot 內容並淡入，不整張重畫，重畫時已打開就直接顯示不再播動畫
   document.getElementById('zhRevealBtn')?.addEventListener('click', e => {
     e.stopPropagation();
     state.zhRevealedKey = zhRevealKey;
+    if (recall) e.currentTarget.remove();
     const slot = document.getElementById('zhRevealSlot');
     slot.innerHTML = zhFrontHtml(card);
     slot.classList.add('zh-fade-in');

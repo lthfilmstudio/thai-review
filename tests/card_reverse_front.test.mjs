@@ -9,13 +9,14 @@ globalThis.localStorage = {
 };
 globalThis.Audio = class {};
 
-const { renderCardMode } = await import('../src/card.js');
+const { renderCardMode, thaiHint } = await import('../src/card.js');
 const { state } = await import('../src/state.js');
 
 function makeElementStore() {
   const elements = new Map();
   const makeElement = () => ({
     listeners: new Map(),
+    remove() {},
     classes: new Set(),
     addEventListener(type, fn) { this.listeners.set(type, fn); },
     classList: null,
@@ -26,7 +27,8 @@ function makeElementStore() {
     html: '',
     set innerHTML(value) {
       this.html = value;
-      for (const id of ['cardStage', 'playBack', 'playFront', 'zhRevealBtn', 'zhRevealSlot', 'sentBtn', 'sentList', 'favBtn']) {
+      for (const id of ['cardStage', 'playBack', 'playFront', 'zhRevealBtn', 'zhRevealSlot', 'sentBtn', 'sentList', 'favBtn',
+        'recallThaiMode', 'listenThaiMode', 'recallStatus', 'checkThaiBtn', 'thaiHintBtn']) {
         const el = makeElement();
         el.classList = {
           add: c => el.classes.add(c),
@@ -116,4 +118,51 @@ test('Thai card mode front is unchanged', () => {
   assert.ok(front.includes('class="thai-main"'));
   assert.equal(front.includes('id="playFront"'), false);
   assert.equal(front.includes('id="zhRevealBtn"'), false);
+});
+
+test('Thai hints preserve combining marks and never reveal a single-unit answer', () => {
+  assert.equal(thaiHint('กุ้ง'), 'กุ้…');
+  assert.equal(thaiHint('กุ้! / ข'), '');
+  assert.equal(thaiHint('ขอบคุณ'), 'ขอ…');
+});
+
+test('Chinese recall plays once per card, ignores late audio, and keeps hints optional', async () => {
+  const { root, elements } = makeElementStore();
+  const click = id => {
+    const currentTarget = elements.get(id);
+    currentTarget.listeners.get('click')({ currentTarget, stopPropagation() {} });
+  };
+  const queue = [], played = [];
+  let card = cardA;
+  const draw = () => renderCardMode(root, [card], draw, {
+    reverse: true, hasRealAudio: () => false,
+    getZhAudioUrl: () => new Promise(resolve => queue.push(resolve)),
+    speakText: async options => { played.push(options); return 500; },
+  });
+  draw();
+  click('recallThaiMode');
+  assert.equal(stored.get('thai-review-reverse-recall'), '1');
+  const front = root.html.split('class="card back"')[0];
+  assert.ok(!front.includes(card.thai) && !front.includes(card.zh));
+  draw();
+  assert.equal(queue.length, 1);
+  click('thaiHintBtn');
+  assert.equal(elements.get('thaiHintBtn').textContent, thaiHint(card.thai));
+  click('zhRevealBtn');
+  assert.ok(elements.get('zhRevealSlot').innerHTML.includes(card.zh));
+  assert.equal(state.flipped, false);
+  card = cardB;
+  draw();
+  queue[0]('old.mp3');
+  queue[1]('new.mp3');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(played.map(p => p.text), [cardB.zh]);
+  assert.equal(played[0].presetUrl, 'new.mp3');
+  assert.equal(played[0].allowWorker, false);
+  card = { ...cardA, zh: '' };
+  draw();
+  assert.equal(queue.length, 2);
+  assert.ok(!root.html.includes('id="playFront"'));
+  click('listenThaiMode');
+  assert.equal(stored.get('thai-review-reverse-recall'), '0');
 });

@@ -130,6 +130,16 @@ test('cancelled cycle metadata cannot start or seek the next card', async t => {
   await Promise.all([old, current]);
 });
 
+test('Chinese recall can fall back to local speech without calling the worker', async t => {
+  const { tts, workers, spoken } = await setup(t);
+  const done = tts.speakTextWithPromise({ text: '中文', lang: 'zh-TW', allowWorker: false, preferBaked: false });
+  await flush();
+  assert.equal(workers.length, 0);
+  assert.equal(spoken[0].lang, 'zh-TW');
+  spoken[0].onend();
+  await done;
+});
+
 test('cancellation resolves a pending lookup without waiting for the network', async t => {
   const { tts, workers, media } = await setup(t);
   const result = tts.speakTextWithPromise({ text: 'ตกลง', voice: 'test', lang: 'th-TH' });

@@ -448,7 +448,7 @@ export function cancelSpeech() {
   return playbackGeneration;
 }
 
-export function speakTextWithPromise({ text, voice, lang, rate = 1, preferBaked = true, presetUrl = null }) {
+export function speakTextWithPromise({ text, voice, lang, rate = 1, preferBaked = true, presetUrl = null, allowWorker = true }) {
   cancelSpeech();
   const generation = playbackGeneration;
 
@@ -543,7 +543,7 @@ export function speakTextWithPromise({ text, voice, lang, rate = 1, preferBaked 
       ? Promise.resolve(presetUrl) // zh sprite 切片等已備妥的 URL；播失敗照走 Worker fallback 鏈
       : (preferBaked ? findBakedAudioUrl(trimmed, lang) : Promise.resolve(null));
     baked.then(url => {
-      playAudio(url, playWorkerAudio);
+      playAudio(url, allowWorker ? playWorkerAudio : fallback);
     });
   });
 }

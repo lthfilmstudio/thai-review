@@ -1479,6 +1479,12 @@ async function init() {
     if (e.key === 'ArrowLeft') prevCard(storage);
     else if (e.key === 'ArrowRight') nextCard(storage);
     else if (e.code === 'Space') {
+      if (state.mode === 'reverse') {
+        if (tag === 'button') return;
+        e.preventDefault();
+        document.getElementById('cardStage')?.click();
+        return;
+      }
       e.preventDefault();
       state.flipped = !state.flipped;
       document.getElementById('cardStage')?.classList.toggle('flipped', state.flipped);
@@ -1487,6 +1493,10 @@ async function init() {
     else if (e.key === '3') { gradeAndAdvance('good', storage); }
     else if (e.key === '4') { gradeAndAdvance('easy', storage); }
     else if (e.key === 'p' || e.key === 'P') {
+      if (state.mode === 'reverse' && !state.flipped) {
+        document.getElementById('playFront')?.click();
+        return;
+      }
       const cards = filteredCards();
       if (cards[state.cardIndex]) speakCard(cards[state.cardIndex]);
     }

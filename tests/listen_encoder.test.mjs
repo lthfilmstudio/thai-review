@@ -94,6 +94,9 @@ test('從首卡準備超過 40 張，重試、取消都不留下未完成的音�
     Object.defineProperty(globalThis, key, { configurable: true, value });
   }
   await assert.rejects(prepareLockListenSession(cards), /503/);
+  await assert.rejects(prepareLockListenSession([{ ...cards[0], zh: '泰文' }], {
+    automatic: true,
+  }), /第 1 張缺少中文音檔/);
   let cancelled = false;
   await assert.rejects(prepareLockListenSession(cards, {
     isCancelled: () => cancelled,
