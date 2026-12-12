@@ -22,7 +22,7 @@ import { syncNow, syncThrottled, syncSoon, flushOnHide, lastSyncedAt, resetProgr
 import { recordGrade } from './grade-history.js';
 import { checkAndUnlock } from './achievements.js';
 import { getListenLog, speakCard, warmupVoices, preloadRealAudioAvailability } from './tts.js';
-import { stopListen } from './listen.js';
+import { lockSeek, stopListen } from './listen.js';
 import { exitDialogueGame } from './game-dialogue.js';
 import {
   createWorkspaceStorage, requireWorkspaceStorage as assertWorkspaceStorage,
@@ -489,6 +489,9 @@ function wireSegClick(sel, onPick) {
       document.querySelectorAll(`${sel} .seg-btn`).forEach(x => x.classList.remove('active'));
       b.classList.add('active');
       onPick(b);
+      if (state.mode === 'listen' && ['#segRate', '#segRepeat', '#segGap'].includes(sel)) {
+        rerender(workspaceStorage);
+      }
     });
   });
 }
@@ -1460,8 +1463,9 @@ async function init() {
     }
 
     if (state.mode === 'listen') {
-      if (e.key === 'ArrowLeft') { stopListen(); prevCard(storage); }
-      else if (e.key === 'ArrowRight') { stopListen(); nextCard(storage); }
+      if (e.target.id === 'lockPosition') return;
+      if (e.key === 'ArrowLeft') { if (!lockSeek(-1)) { stopListen(); prevCard(storage); } }
+      else if (e.key === 'ArrowRight') { if (!lockSeek(1)) { stopListen(); nextCard(storage); } }
       else if (e.code === 'Space') {
         e.preventDefault();
         import('./listen.js').then(m => m.toggleListen());
@@ -1620,7 +1624,10 @@ async function init() {
     const dy = t.clientY - ty;
     if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
       if (state.mode === 'today') return;   // 今日 mode 沒有卡片可滑
-      if (state.mode === 'listen') stopListen();
+      if (state.mode === 'listen') {
+        if (e.target.id === 'lockPosition' || lockSeek(dx > 0 ? -1 : 1)) return;
+        stopListen();
+      }
       if (dx > 0) prevCard(storage); else nextCard(storage);
     }
   }, { passive: true });

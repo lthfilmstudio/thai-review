@@ -1037,6 +1037,20 @@
 .phase-fill.repeat { background: var(--text-soft); }
 
 .listen-spacer { flex: 1; }
+.listen-position {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.listen-position input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  accent-color: #c4a574;
+}
 
 .listen-controls {
   display: flex;

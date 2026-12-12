@@ -1,7 +1,7 @@
 /* Service Worker：app shell cache + runtime CSV cache。
    改檔後升 CACHE 版本號強制更新。 */
 
-const CACHE = 'thai-review-v110';
+const CACHE = 'thai-review-v111';
 
 const SHELL = [
   './',
@@ -35,6 +35,10 @@ const SHELL = [
   './src/cloud-merge.js',
   './src/cloud-sync.js',
   './src/listen-lock.js',
+  './src/listen-cache.js',
+  './src/listen-encoder.js',
+  './src/vendor/WasmMediaEncoder.min.js',
+  './src/vendor/mp3.wasm',
   './src/listen-static.js',
   './src/zh-sprite.js',
   './src/real-audio.js',
@@ -137,6 +141,7 @@ self.addEventListener('fetch', e => {
    HTML 存進 JSON／JS／CSS 的 cache key，之後離線開機拿到那份 HTML 就再也解不開
    ——JSON 是 parse 失敗，JS 更糟：module 載入直接炸掉，整個 App 起不來（R15）。 */
 const TYPED_ASSETS = Object.freeze([
+  ['.wasm', 'wasm'],
   ['.json', 'json'],
   ['.mjs', 'javascript'],
   ['.js', 'javascript'],

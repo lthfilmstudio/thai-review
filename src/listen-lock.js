@@ -1,7 +1,5 @@
-/* 鎖屏長音檔拼裝：把一批卡的「中文提示 + (泰文 + 跟讀空白) × N」
-   離線拼成一條十幾分鐘的 WAV 一次播，鎖屏中完全不換音檔。
-   泰文只用 baked ElevenLabs MP3；中文走 worker TTS（準備一定在前景，
-   大多命中 KV cache），抓不到就該卡略過中文、不擋整批。 */
+/* 逐批解碼、混音，再用同一個 MP3 encoder 連續編完整堂課。
+   主執行緒只保留一批音訊和整堂課的時間表。 */
 
 import {
   buildStaticAudioMap,
@@ -10,7 +8,6 @@ import {
 } from './listen-static.js';
 import {
   CHINESE_VOICE,
-  encodeWav,
   fetchAudioBuffer,
   fetchWorkerTtsBlob,
   getZhAudioBuffer,
@@ -27,12 +24,16 @@ async function loadStaticAudioMap() {
         if (!res.ok) throw new Error(`audio manifest HTTP ${res.status}`);
         return res.json();
       })
-      .then(manifest => buildStaticAudioMap(manifest, location.href));
+      .then(manifest => buildStaticAudioMap(manifest, location.href))
+      .catch(error => {
+        audioMapPromise = null;
+        throw error;
+      });
   }
   return audioMapPromise;
 }
 
-/* 抓一張卡的素材：泰文 MP3（必要）＋中文 zh sprite → worker TTS（可缺）。 */
+/* 抓一張卡的素材：泰文 MP3（必要）＋中文 zh sprite → worker TTS（有中文才需要）。 */
 async function fetchCardBuffers(item) {
   const thaiBuf = await fetchAudioBuffer(item.audioUrl);
   const zhText = (item.card?.zh || '').trim();
@@ -41,37 +42,20 @@ async function fetchCardBuffers(item) {
     try {
       const zhUrl = await fetchWorkerTtsBlob(zhText, CHINESE_VOICE);
       if (zhUrl) zhBuf = await fetchAudioBuffer(zhUrl);
-    } catch {} // 中文抓不到就略過，不擋整批
+    } catch {} // 下方統一顯示缺音的卡號。
+    if (!zhBuf) throw new Error(`第 ${item.index + 1} 張缺少中文提示音檔，請連線後重試`);
   }
   return { item, thaiBuf, zhBuf };
 }
 
-export async function prepareLockListenSession(cards, options) {
-  const audioMap = await loadStaticAudioMap();
-  const plan = planLockListenSession(cards, audioMap, {
-    startIndex: options.startIndex,
-    limit: options.limit,
-  });
-  if (!plan.items.length) throw new Error('沒有可用的 ElevenLabs 靜態音檔');
-  if (plan.missing.length) {
-    const first = plan.missing[0];
-    throw new Error(`第 ${first.index + 1} 張找不到 ElevenLabs 靜態音檔`);
-  }
+const BATCH_SIZE = 3;
+const SAMPLE_RATE = 24000;
+const frameAt = ms => Math.round(ms * SAMPLE_RATE / 1000);
 
-  const decoded = new Array(plan.items.length);
-  let fetched = 0;
-  const CONCURRENCY = 3;
-  for (let i = 0; i < plan.items.length; i += CONCURRENCY) {
-    await Promise.all(plan.items.slice(i, i + CONCURRENCY).map(async (item, offset) => {
-      decoded[i + offset] = await fetchCardBuffers(item);
-      fetched++;
-      options.onProgress?.(fetched, plan.items.length);
-    }));
-  }
-
-  const rate = options.rate || 1;
-  let totalMs = 0;
-  const entries = decoded.map(({ item, thaiBuf, zhBuf }) => {
+async function renderBatch(decoded, entries, totalMs, options) {
+  // 對整堂課的絕對位置取整，避免分批取整累積誤差。
+  const startFrame = frameAt(totalMs);
+  const batch = decoded.map(({ item, thaiBuf, zhBuf }) => {
     const timeline = computeLockTimeline(
       (zhBuf?.duration || 0) * 1000,
       thaiBuf.duration * 1000,
@@ -79,46 +63,74 @@ export async function prepareLockListenSession(cards, options) {
     );
     const startMs = totalMs;
     totalMs += timeline.totalMs;
-    // 音高保留變速：只套泰文，rate===1 時跳過整個 stretch（一批最多 40 張卡）。
-    const thaiPlayBuf = rate === 1 ? thaiBuf : stretchAudioBuffer(thaiBuf, rate);
-    return {
+    const entry = {
       cardIndex: item.index,
       startMs,
       totalMs: timeline.totalMs,
       timeline: timeline.segments.map(seg => ({ ...seg, startMs: startMs + seg.startMs })),
-      thaiBuf: thaiPlayBuf,
-      zhBuf,
     };
+    entries.push(entry);
+    return { entry, zhBuf, thaiBuf: stretchAudioBuffer(thaiBuf, options.rate) };
   });
 
-  const sampleRate = 24000;
-  const offline = new OfflineAudioContext(1, Math.ceil(totalMs / 1000 * sampleRate), sampleRate);
-  entries.forEach(entry => {
-    entry.timeline.forEach(seg => {
-      if (seg.phase !== 'meaning' && seg.phase !== 'teacher') return;
+  const offline = new OfflineAudioContext(1, frameAt(totalMs) - startFrame, SAMPLE_RATE);
+  for (const { entry, zhBuf, thaiBuf } of batch) {
+    for (const seg of entry.timeline) {
+      if (seg.phase !== 'meaning' && seg.phase !== 'teacher') continue;
       const src = offline.createBufferSource();
-      src.buffer = seg.phase === 'meaning' ? entry.zhBuf : entry.thaiBuf;
+      src.buffer = seg.phase === 'meaning' ? zhBuf : thaiBuf;
       src.connect(offline.destination);
-      src.start(seg.startMs / 1000);
-    });
-  });
-
-  // 40Hz / -26dBFS 保命底線：連續 >5 秒純靜音會讓 Chrome 收回媒體身分（v54 實測）
-  const keepAlive = offline.createOscillator();
-  keepAlive.frequency.value = 40;
-  const keepAliveGain = offline.createGain();
-  keepAliveGain.gain.value = 0.05;
-  keepAlive.connect(keepAliveGain).connect(offline.destination);
-  keepAlive.start(0);
-
+      src.start((frameAt(seg.startMs) - startFrame) / SAMPLE_RATE);
+    }
+  }
   const rendered = await offline.startRendering();
-  return {
-    url: URL.createObjectURL(encodeWav(rendered)),
-    totalMs,
-    count: plan.items.length,
-    startIndex: plan.startIndex,
-    nextIndex: plan.nextIndex >= cards.length ? 0 : plan.nextIndex,
-    resumeMs: 0,
-    entries: entries.map(({ thaiBuf, zhBuf, ...entry }) => entry),
-  };
+  return { totalMs, pcm: rendered.getChannelData(0).slice() };
+}
+
+function encodeBatch(worker, pcm, final) {
+  return new Promise((resolve, reject) => {
+    worker.onerror = event => reject(new Error(event.message || '無法啟動 MP3 編碼器'));
+    worker.onmessage = ({ data }) => {
+      if (data.error) reject(new Error(data.error));
+      else resolve(data.blob);
+    };
+    worker.postMessage({ pcm, final }, [pcm.buffer]);
+  });
+}
+
+export async function prepareLockListenSession(cards, options = {}) {
+  function checkCancelled() {
+    if (options.isCancelled?.()) throw new DOMException('已取消準備', 'AbortError');
+  }
+  checkCancelled();
+  const audioMap = await loadStaticAudioMap();
+  const plan = planLockListenSession(cards, audioMap, { startIndex: 0, limit: cards.length });
+  if (plan.missing.length) {
+    const first = plan.missing[0];
+    throw new Error(`第 ${first.index + 1} 張找不到 ElevenLabs 靜態音檔`);
+  }
+  const count = plan.items.length;
+  if (!count) throw new Error('沒有可用的 ElevenLabs 靜態音檔');
+
+  let worker;
+  let blob;
+  let totalMs = 0;
+  const entries = [];
+  try {
+    for (let i = 0; i < count; i += BATCH_SIZE) {
+      checkCancelled();
+      const decoded = await Promise.all(plan.items.slice(i, i + BATCH_SIZE).map(fetchCardBuffers));
+      checkCancelled();
+      const batch = await renderBatch(decoded, entries, totalMs, options);
+      checkCancelled();
+      worker ??= new Worker(new URL('./listen-encoder.js', import.meta.url));
+      blob = await encodeBatch(worker, batch.pcm, entries.length === count);
+      checkCancelled();
+      totalMs = batch.totalMs;
+      options.onProgress?.(entries.length, count);
+    }
+    return { blob, entries, totalMs, count };
+  } finally {
+    worker?.terminate();
+  }
 }

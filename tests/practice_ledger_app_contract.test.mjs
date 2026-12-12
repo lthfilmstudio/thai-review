@@ -279,7 +279,10 @@ const CONTEXT_MUTATION_SITES = Object.freeze([
   "listen.js | state.cardIndex = (state.cardIndex + 1) % cards.length;",
   "listen.js | state.cardIndex = (state.cardIndex - 1 + cards.length) % cards.length;",
   "listen.js | state.cardIndex = entry.cardIndex;",
-  "listen.js | state.cardIndex = session.nextIndex;",
+  // 僅 listen 模式可還原或跳卡，離開模式後丟棄舊的非同步回覆。
+  "listen.js | if (lockSession) state.cardIndex = findLockPosition(lockSession.entries, lockSession.resumeMs).entry.cardIndex;",
+  "listen.js | if (progress) state.cardIndex = progress.cardIndex;",
+  "listen.js | state.cardIndex = index;",
   "state.js | state.cardIndex = 0;",
   "ui.js | if (state.cardIndex >= cards.length) state.cardIndex = 0;",
 ]);

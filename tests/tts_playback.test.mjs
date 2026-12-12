@@ -96,6 +96,27 @@ test('cancelled Worker response cannot interrupt the next card', async t => {
   await Promise.all([first, second]);
 });
 
+test('整課循環在系統暫停時交還進度，下一次一般播放不繼承循環', async t => {
+  const { tts, media } = await setup(t);
+  let saved;
+  const done = tts.playUrlWithPromise('lesson.mp3', {
+    startAtSec: 38, loop: true, onStall: ms => { saved = ms; },
+  });
+  const audio = media[0];
+  audio.onloadedmetadata();
+  assert.equal(audio.currentTime, 38);
+  assert.equal(audio.loop, true);
+  audio.currentTime = 49.5;
+  audio.pause();
+  assert.equal(await done, 0);
+  assert.equal(saved, 49500);
+  assert.equal(audio.plays.length, 1);
+  const next = tts.playUrlWithPromise('single.wav');
+  assert.equal(audio.loop, false);
+  audio.onended();
+  await next;
+});
+
 test('cancelled cycle metadata cannot start or seek the next card', async t => {
   const { tts, speak, media } = await setup(t);
   const old = tts.playUrlWithPromise('cycle.wav', { startAtSec: 3 });

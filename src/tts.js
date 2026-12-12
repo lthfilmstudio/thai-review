@@ -423,6 +423,7 @@ function pickBrowserVoice(lang) {
 }
 
 function clearPlaybackHandlers(audio) {
+  audio.loop = false;
   audio.onended = null;
   audio.onerror = null;
   audio.onpause = null;
@@ -774,8 +775,8 @@ export async function downloadLessonAudio(cards, onProgress) {
 
 /* 播一整個組裝好的循環（rate 已內嵌，播放器固定 1×）。回傳實際播放毫秒數。
    startAtSec：從指定位置續播（鎖屏長音檔用）。
-   onStall(ms)：自救 3 次都失敗時回報斷點位置，promise 會 resolve(0) 不再掛死。 */
-export function playUrlWithPromise(url, { startAtSec = 0, onStall } = {}) {
+   onStall(ms)：整課播放被系統中斷時回報斷點，交由使用者按播放續播。 */
+export function playUrlWithPromise(url, { startAtSec = 0, onStall, loop = false } = {}) {
   cancelSpeech();
   const generation = playbackGeneration;
 
@@ -791,17 +792,24 @@ export function playUrlWithPromise(url, { startAtSec = 0, onStall } = {}) {
     const audio = getSharedAudio();
     clearPlaybackHandlers(audio);
     audio.src = url;
+    audio.loop = loop;
     audio.defaultPlaybackRate = 1;
     audio.playbackRate = 1;
     let startedAt = Date.now();
     let resumeTries = 0;
     currentPlayback = { generation, audio, resolve: finish };
     audio.onended = () => finish(Date.now() - startedAt);
-    audio.onerror = () => { logListenEvent('cycle-media-error'); finish(0); };
+    const interrupt = () => {
+      if (settled || generation !== playbackGeneration) return;
+      onStall?.(audio.currentTime * 1000);
+      finish(0);
+    };
+    audio.onerror = () => { logListenEvent('cycle-media-error'); interrupt(); };
     // 播到一半被系統暫停（沒 ended 就 pause）→ 自救續播，最多 3 次
     audio.onpause = () => {
-      if (settled || audio.ended || generation !== playbackGeneration) return;
+      if (settled || audio.ended || !audio.paused || generation !== playbackGeneration) return;
       logListenEvent(`cycle-paused @${Math.round(audio.currentTime)}s`);
+      if (loop) return interrupt();
       if (resumeTries >= 3) {
         logListenEvent('cycle-resume-give-up');
         onStall?.(audio.currentTime * 1000);
@@ -820,10 +828,10 @@ export function playUrlWithPromise(url, { startAtSec = 0, onStall } = {}) {
       audio.play().catch(err => { logListenEvent(`cycle-play-fail ${err?.name || err}`); finish(0); });
     };
     if (startAtSec > 0) {
-      // blob WAV metadata 載入極快；等 loadedmetadata 設起點才不會被 load 重設回 0
+      // 等 loadedmetadata 設起點才不會被 load 重設回 0
       audio.onloadedmetadata = () => {
         if (settled || generation !== playbackGeneration) return;
-        try { audio.currentTime = startAtSec; } catch {}
+        try { audio.currentTime = startAtSec; } catch { finish(0); return; }
         begin();
       };
       audio.load();
