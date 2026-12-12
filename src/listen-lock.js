@@ -95,7 +95,7 @@ export async function prepareLockListenSession(cards, options) {
   const offline = new OfflineAudioContext(1, Math.ceil(totalMs / 1000 * sampleRate), sampleRate);
   entries.forEach(entry => {
     entry.timeline.forEach(seg => {
-      if (seg.phase === 'repeat') return; // 空白＝不排語音，靠底線訊號保持「有聲」
+      if (seg.phase !== 'meaning' && seg.phase !== 'teacher') return;
       const src = offline.createBufferSource();
       src.buffer = seg.phase === 'meaning' ? entry.zhBuf : entry.thaiBuf;
       src.connect(offline.destination);

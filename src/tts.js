@@ -5,6 +5,7 @@
    跟讀空白播真靜音 WAV 而不是 setTimeout —— 背景 / 鎖屏才不會被凍結。 */
 
 import { state } from './state.js';
+import { computeLockTimeline } from './listen-static.js';
 import { buildZhLessonIndex, lookupZhSegment, sliceRange } from './zh-sprite.js';
 import { buildRealLessonIndex, lookupRealSegment } from './real-audio.js';
 import { stretchAudioBuffer } from './audio-stretch.js';
@@ -627,19 +628,9 @@ async function resolveThaiAudioUrl(card) {
 }
 
 /* 純函式：算整卡時間軸。teacherMs 是原速長度，rate 只套在老師泰文上。 */
-export function computeCycleTimeline(zhMs, teacherMs, { rate = 1, gap = 'auto', repeat = 1 }) {
-  const teacherEffMs = teacherMs / rate;
-  const gapMs = gap === 'auto' ? Math.max(1500, teacherEffMs * 1.8) : Number(gap) * 1000;
-  const timeline = [];
-  let t = 0;
-  if (zhMs > 0) { timeline.push({ phase: 'meaning', startMs: 0, durMs: zhMs }); t = zhMs; }
-  for (let r = 0; r < repeat; r++) {
-    timeline.push({ phase: 'teacher', startMs: t, durMs: teacherEffMs, rep: r });
-    t += teacherEffMs;
-    timeline.push({ phase: 'repeat', startMs: t, durMs: gapMs, rep: r });
-    t += gapMs;
-  }
-  return { timeline, totalMs: t, gapMs, teacherEffMs };
+export function computeCycleTimeline(zhMs, teacherMs, options) {
+  const { segments, ...timing } = computeLockTimeline(zhMs, teacherMs, options);
+  return { timeline: segments, ...timing };
 }
 
 export function encodeWav(buffer) {
@@ -670,6 +661,7 @@ function cycleKey(card) {
     card?.thai, card?.tts_prompt || '', card?.zh || '',
     pickVoiceProvider(), pickVoice(), pickRate(),
     state.settings?.gap ?? 'auto', state.settings?.repeat || 1,
+    state.settings?.recallGap ?? 0,
   ].join('|');
 }
 
@@ -691,6 +683,7 @@ async function buildListenCycleUncached(card, key) {
   const rate = pickRate();
   const repeat = state.settings?.repeat || 1;
   const gap = state.settings?.gap ?? 'auto';
+  const recallGap = state.settings?.recallGap ?? 0;
 
   const thaiUrl = await resolveThaiAudioUrl(card);
   const zhText = (card?.zh || '').trim();
@@ -708,12 +701,12 @@ async function buildListenCycleUncached(card, key) {
   const { timeline, totalMs } = computeCycleTimeline(
     (zhBuf?.duration || 0) * 1000,
     thaiBuf.duration * 1000,
-    { rate, gap, repeat },
+    { rate, gap, repeat, recallGap },
   );
   const sampleRate = 24000; // 語音夠用，20 張快取省記憶體
   const ctx = new OfflineAudioContext(1, Math.ceil(totalMs / 1000 * sampleRate), sampleRate);
   timeline.forEach(seg => {
-    if (seg.phase === 'repeat') return; // 空白＝不排語音，靠底線訊號保持「有聲」
+    if (seg.phase !== 'meaning' && seg.phase !== 'teacher') return;
     const src = ctx.createBufferSource();
     src.buffer = seg.phase === 'meaning' ? zhBuf : thaiPlayBuf;
     src.connect(ctx.destination);

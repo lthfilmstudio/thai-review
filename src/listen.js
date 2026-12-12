@@ -50,6 +50,13 @@ const WARM_AHEAD = 20;  // 播放中預先拼好後面幾張卡（約 5 分鐘�
 const LOCK_CARD_LIMIT = 40;
 const PLAYBACK_RATES = [0.6, 0.8, 1, 1.2];
 const GAP_OPTIONS = ['auto', 1, 2, 3, 4];
+const RECALL_OPTIONS = [0, 2, 4];
+
+function phaseLabel(phase) {
+  if (phase === 'meaning') return '中文提示';
+  if (phase === 'recall') return '換你說泰文';
+  return '老師泰文';
+}
 
 /* 按播放就把整堂課來源音檔抓下來，之後拼卡不碰網路。 */
 function kickLessonDownload(cards) {
@@ -117,7 +124,7 @@ export function renderListenMode(el, cards, advanceCb, storage) {
         <div class="listen-kara">${escapeHtml(card.karaoke)}</div>
         <div class="listen-zh">${escapeHtml(card.zh)}</div>
         <div class="listen-divider"></div>
-        <div class="phase-row"><div class="phase-dot teacher"></div><div class="phase-label" id="phaseTeacherLabel">${state.listen.phase === 'meaning' ? '中文提示' : '老師泰文'}</div></div>
+        <div class="phase-row"><div class="phase-dot teacher"></div><div class="phase-label" id="phaseTeacherLabel">${phaseLabel(state.listen.phase)}</div></div>
         <div class="phase-track"><div class="phase-fill teacher" id="barT"></div></div>
         <div class="phase-row"><div class="phase-dot repeat"></div><div class="phase-label">換你跟讀</div></div>
         <div class="phase-track"><div class="phase-fill repeat" id="barR"></div></div>
@@ -155,6 +162,14 @@ export function renderListenMode(el, cards, advanceCb, storage) {
         <div class="setting-row" id="lockStatusRow" style="${playbackMode === 'lock' ? '' : 'display:none'}">
           <div class="setting-label">鎖屏音檔</div>
           <div style="font-size:12px;font-weight:500" id="lockListenStatus">${lockStatus || '先按準備'}</div>
+        </div>
+        <div class="setting-row">
+          <div class="setting-label">中文後留白</div>
+          <div class="listen-rate-seg" id="listenRecallSeg" role="group" aria-label="中文後留白">
+            ${RECALL_OPTIONS.map(seconds => `
+              <button class="listen-rate-btn ${state.settings.recallGap === seconds ? 'active' : ''}" aria-pressed="${state.settings.recallGap === seconds}" data-recall="${seconds}">${seconds ? seconds + ' 秒' : '關'}</button>
+            `).join('')}
+          </div>
         </div>
         <div class="setting-row">
           <div class="setting-label">跟讀間隔</div>
@@ -197,6 +212,18 @@ export function renderListenMode(el, cards, advanceCb, storage) {
     saveDeviceState();
     document.querySelectorAll('#listenRateSeg .listen-rate-btn').forEach(rateBtn => {
       rateBtn.classList.toggle('active', rateBtn === btn);
+    });
+  });
+  document.getElementById('listenRecallSeg')?.addEventListener('click', e => {
+    const btn = e.target.closest('[data-recall]');
+    if (!btn || Number(btn.dataset.recall) === state.settings.recallGap) return;
+    state.settings.recallGap = Number(btn.dataset.recall);
+    if (isLockPlaying()) stopListen();
+    clearLockSession();
+    saveDeviceState();
+    e.currentTarget.querySelectorAll('[data-recall]').forEach(option => {
+      option.classList.toggle('active', option === btn);
+      option.setAttribute('aria-pressed', String(option === btn));
     });
   });
   document.getElementById('listenGapSeg')?.addEventListener('click', e => {
@@ -328,12 +355,14 @@ function lockSessionOptions() {
   return {
     repeat: state.settings.repeat,
     gap: state.settings.gap,
+    recallGap: state.settings.recallGap,
     rate: state.settings.rate,
   };
 }
 
 async function prepareLockSession() {
   if (lockPreparing) return;
+  const token = lockChainToken;
   lockPreparing = true;
   setLockStatus('準備中…');
   updateMainButton();
@@ -344,17 +373,23 @@ async function prepareLockSession() {
       ...lockSessionOptions(),
       startIndex: state.cardIndex,
       limit: Math.min(LOCK_CARD_LIMIT, cards.length),
-      onProgress: (done, total) => setLockStatus(`準備中 ${done}/${total}…`),
+      onProgress: (done, total) => {
+        if (token === lockChainToken) setLockStatus(`準備中 ${done}/${total}…`);
+      },
     });
+    if (token !== lockChainToken) { releaseLockUrl(session); return; }
     lockSession = session;
     logListenEvent(`lock-ready ${session.count} cards ${(session.totalMs / 60000).toFixed(1)}m`);
     setLockStatus(`${session.count} 張 / ${(session.totalMs / 60000).toFixed(1)} 分鐘已備妥`);
   } catch (e) {
+    if (token !== lockChainToken) return;
     logListenEvent(`lock-fail ${e?.message || e}`);
     setLockStatus(`失敗：${e?.message || e}`);
   } finally {
-    lockPreparing = false;
-    updateMainButton();
+    if (token === lockChainToken) {
+      lockPreparing = false;
+      updateMainButton();
+    }
   }
 }
 
@@ -516,7 +551,7 @@ async function runListenStep(version) {
     updateTeacherLabel('中文提示');
     logListenEvent(`c${state.cardIndex} meaning`);
     const zhSpriteUrl = await getZhAudioUrl(card.zh, zhLessonIdOf(card));
-    await speakTextWithPromise({
+    const zhMs = await speakTextWithPromise({
       text: card.zh,
       voice: CHINESE_VOICE,
       lang: 'zh-TW',
@@ -524,6 +559,16 @@ async function runListenStep(version) {
       presetUrl: zhSpriteUrl,
     });
     if (!state.listen.playing || version !== runVersion) return;
+    const recallMs = state.settings.recallGap * 1000;
+    if (zhMs > 0 && recallMs > 0) {
+      state.listen.phase = 'recall';
+      updateTeacherLabel(phaseLabel('recall'));
+      animateBar('barT', recallMs);
+      const silentMs = await playSilenceWithPromise(recallMs);
+      if (!state.listen.playing || version !== runVersion) return;
+      if (silentMs <= 0) await wait(recallMs);
+      if (!state.listen.playing || version !== runVersion) return;
+    }
   }
 
   // Phase 2：老師泰文。真實播放時間會拿來算跟讀長度。
@@ -594,8 +639,8 @@ function scheduleCycleUi(timeline) {
       if (!state.listen.playing) return;
       state.listen.phase = seg.phase;
       if (typeof seg.rep === 'number') state.listen.repeatCount = seg.rep;
-      if (seg.phase === 'meaning') {
-        updateTeacherLabel('中文提示');
+      if (seg.phase === 'meaning' || seg.phase === 'recall') {
+        updateTeacherLabel(phaseLabel(seg.phase));
         animateBar('barT', seg.durMs);
       } else if (seg.phase === 'teacher') {
         updateTeacherLabel('老師泰文');
@@ -649,7 +694,7 @@ function syncLockUi(session, ms) {
     lockUiLast.segKey = segKey;
     state.listen.phase = segment?.phase || 'teacher';
     if (typeof segment?.rep === 'number') state.listen.repeatCount = segment.rep;
-    updateTeacherLabel(segment?.phase === 'meaning' ? '中文提示' : '老師泰文');
+    updateTeacherLabel(phaseLabel(segment?.phase));
     if (segment?.phase === 'repeat') {
       animateBar('barR', segment.durMs);
     } else if (segment) {

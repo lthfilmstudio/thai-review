@@ -40,9 +40,8 @@ export function resolveStaticAudioUrl(card, audioMap) {
   return audioMap.get(text) || audioMap.get(normalizeThaiAudioText(text)) || null;
 }
 
-/* 單卡時間軸：中文提示（zhMs > 0 時，原速）→ (老師泰文 + 跟讀空白) × repeat。
-   公式與一般模式 tts.js computeCycleTimeline 一致。 */
-export function computeLockTimeline(zhMs, teacherMs, { repeat = 1, gap = 'auto', rate = 1 } = {}) {
+/* 一般與鎖屏共用：有中文時先提示、留白，再重複老師泰文與跟讀。 */
+export function computeLockTimeline(zhMs, teacherMs, { repeat = 1, gap = 'auto', rate = 1, recallGap = 0 } = {}) {
   const teacherEffMs = teacherMs / rate;
   const gapMs = gap === 'auto' ? Math.max(1500, teacherEffMs * 1.8) : Number(gap) * 1000;
   const segments = [];
@@ -50,6 +49,10 @@ export function computeLockTimeline(zhMs, teacherMs, { repeat = 1, gap = 'auto',
   if (zhMs > 0) {
     segments.push({ phase: 'meaning', startMs: 0, durMs: zhMs });
     t = zhMs;
+    if (recallGap > 0) {
+      segments.push({ phase: 'recall', startMs: t, durMs: recallGap * 1000 });
+      t += recallGap * 1000;
+    }
   }
   for (let r = 0; r < repeat; r++) {
     segments.push({ phase: 'teacher', rep: r, startMs: t, durMs: teacherEffMs });

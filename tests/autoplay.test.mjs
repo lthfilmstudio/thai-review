@@ -134,6 +134,7 @@ function resetRuntime() {
   state.settings.rate = 1;
   state.settings.repeat = 1;
   state.settings.gap = 0;
+  state.settings.recallGap = 0;
 }
 
 test('baked Thai audio plays from manifest without worker TTS', async () => {
@@ -276,6 +277,18 @@ test('cycle timeline applies playback rate to teacher and gap only', () => {
   assert.equal(timeline[0].durMs, 3000); // 中文不受語速影響
 });
 
+test('recall is once after Chinese, independent of rate, repeat and shadowing gap', () => {
+  for (const recallGap of [0, 2, 4]) {
+    const options = { recallGap, rate: 0.8, repeat: 2, gap: 1 };
+    const { timeline, totalMs } = computeCycleTimeline(1200, 1600, options);
+    assert.deepEqual(timeline.filter(s => s.phase === 'recall').map(s => s.durMs),
+      recallGap ? [recallGap * 1000] : []);
+    assert.equal(timeline.find(s => s.phase === 'teacher').startMs, 1200 + recallGap * 1000);
+    assert.equal(totalMs, 7200 + recallGap * 1000);
+    assert.equal(computeCycleTimeline(0, 1600, options).totalMs, 6000);
+  }
+});
+
 test('auto gap plays adaptive silence sized to teacher duration', async () => {
   resetRuntime();
   state.lessons = [{
@@ -298,4 +311,19 @@ test('auto gap plays adaptive silence sized to teacher duration', async () => {
   assert.equal(playedUrls[1], 'http://example.test/audio/jessica-v1/baked1.mp3');
   assert.equal(playedUrls[2], getSilenceUrl(3600));
   assert.notEqual(playedUrls[2], getSilenceUrl(1500));
+});
+
+test('sequential playback inserts silent audio before the first Thai answer only', async () => {
+  resetRuntime();
+  state.lessons = [{ id: 'recall', title: 'Recall', cards: [{ thai: 'เสียงอบแล้ว', zh: '烘焙測試' }] }];
+  state.currentLessonId = 'recall';
+  state.settings.recallGap = 2;
+  state.settings.repeat = 2;
+  stopAfterPlayCount = 4;
+  startListen();
+  for (let i = 0; i < 20 && playedUrls.length < 4; i++) {
+    await new Promise(resolve => setTimeout(resolve, 0));
+  }
+  const thai = 'http://example.test/audio/jessica-v1/baked1.mp3';
+  assert.deepEqual(playedUrls.slice(1), [getSilenceUrl(2000), thai, thai]);
 });

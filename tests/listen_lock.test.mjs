@@ -51,6 +51,16 @@ test('lock timeline prepends one Chinese meaning segment at normal speed', () =>
   assert.equal(timeline.totalMs, 1200 + (teacherEffMs + gapMs) * 2);
 });
 
+test('lock position tracks recall until Thai starts and skips it without Chinese', () => {
+  const options = { recallGap: 4, repeat: 2, gap: 1 };
+  const { segments, totalMs } = computeLockTimeline(1000, 2000, options);
+  const entries = [{ startMs: 0, totalMs, timeline: segments }];
+  assert.equal(totalMs, 11000);
+  assert.equal(findLockPosition(entries, 4999).segment.phase, 'recall');
+  assert.equal(findLockPosition(entries, 5000).segment.phase, 'teacher');
+  assert.equal(computeLockTimeline(0, 2000, options).totalMs, 6000);
+});
+
 test('findLockPosition maps a playback position to the current card and segment', () => {
   const entries = [
     {
